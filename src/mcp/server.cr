@@ -1,18 +1,19 @@
 require "json-rpc"
+require "llm-tool"
 require "./version"
 require "./types"
 require "./protocol"
 
 module MCP
-  # General-purpose JSON-RPC 2.0 Model Context Protocol (MCP) server built on `JSON::RPC::Server`.
+  # General-purpose JSON-RPC 2.0 Model Context Protocol (MCP) server built on
+  # `JSON::RPC::Server` and `LLM::ToolRegistry`.
   # Supports stdio, any `JSON::RPC::Transport`, or HTTP via `#http_handler`.
   class Server
     getter server_info : ServerInfo
     getter protocol_version : String
     getter rpc_server : JSON::RPC::Server
+    getter tool_registry : LLM::ToolRegistry
 
-    @tools = {} of String => Tool
-    @tool_order = [] of String
     @resources = {} of String => Resource
     @resource_order = [] of String
 
@@ -22,40 +23,54 @@ module MCP
       instructions : String? = nil,
       @protocol_version : String = PROTOCOL_VERSION,
       auto_register_tools : Bool = true,
+      tool_registry : LLM::ToolRegistry? = nil,
     )
       @server_info = ServerInfo.new(name, version, instructions)
+      @tool_registry = tool_registry || LLM::ToolRegistry.new(auto_register: auto_register_tools)
       @rpc_server = JSON::RPC::Server.new
       register_protocol_handlers
-      register_auto_tools if auto_register_tools
     end
 
     def initialize(
       @server_info : ServerInfo,
       @protocol_version : String = PROTOCOL_VERSION,
       auto_register_tools : Bool = true,
+      tool_registry : LLM::ToolRegistry? = nil,
     )
+      @tool_registry = tool_registry || LLM::ToolRegistry.new(auto_register: auto_register_tools)
       @rpc_server = JSON::RPC::Server.new
       register_protocol_handlers
-      register_auto_tools if auto_register_tools
     end
 
-    def register_tool(tool : Tool) : self
-      @tool_order << tool.name unless @tools.has_key?(tool.name)
-      @tools[tool.name] = tool
+    def register_tool(tool : LLM::Tool) : self
+      @tool_registry.register(tool)
       self
     end
 
     def register_tool(tool_class : T.class) : self forall T
-      register_tool(T.new)
+      @tool_registry.register(tool_class)
+      self
     end
 
     def tool(
       name : String,
       description : String,
       input_schema : String = %({"type":"object","properties":{},"additionalProperties":false}),
-      &block : Hash(String, JSON::Any) -> ToolResult | String
+      &block : Hash(String, JSON::Any) -> ToolResult | LLM::ToolResult | String
     ) : self
-      register_tool(ProcTool.new(name, description, input_schema, &block))
+      @tool_registry.add(name, description, input_schema) do |args|
+        res = block.call(args)
+        case res
+        when ToolResult
+          text = res.content.compact_map(&.text).join("\n")
+          LLM::ToolResult.new(text, is_error: res.is_error?)
+        when LLM::ToolResult
+          res
+        else
+          LLM::ToolResult.text(res)
+        end
+      end
+      self
     end
 
     def register_resource(resource : Resource) : self
@@ -74,14 +89,8 @@ module MCP
       register_resource(Resource.new(uri, name, description, mime_type, &block))
     end
 
-    def tools : Array(Tool)
-      result = [] of Tool
-      @tool_order.each do |tool_name|
-        if tool = @tools[tool_name]?
-          result << tool
-        end
-      end
-      result
+    def tools : Array(LLM::Tool)
+      @tool_registry.tools
     end
 
     def resources : Array(Resource)
@@ -106,10 +115,6 @@ module MCP
     # Returns an `HTTP::Handler` exposing this MCP server over HTTP POST.
     def http_handler(path : String? = nil) : JSON::RPC::HTTPHandler
       JSON::RPC::HTTPHandler.new(@rpc_server, path: path)
-    end
-
-    private def register_auto_tools : Nil
-      Tool.registered.each { |tool| register_tool(tool) }
     end
 
     private def register_protocol_handlers : Nil
@@ -144,16 +149,8 @@ module MCP
     end
 
     private def call_tool(params : Protocol::ToolsCallParams) : ToolResult
-      tool = @tools[params.name]?
-      unless tool
-        return ToolResult.text("Unknown tool: #{params.name}", is_error: true)
-      end
-
-      begin
-        tool.invoke(params.arguments || {} of String => JSON::Any)
-      rescue ex
-        ToolResult.text("Tool '#{params.name}' error: #{ex.message}", is_error: true)
-      end
+      result = @tool_registry.invoke(params.name, params.arguments || {} of String => JSON::Any)
+      ToolResult.from_llm(result)
     end
 
     private def build_resources_list : Protocol::ResourcesListResult

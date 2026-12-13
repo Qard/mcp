@@ -1,6 +1,12 @@
 require "json"
+require "llm-tool"
 
 module MCP
+  alias Tool = LLM::Tool
+  alias ProcTool = LLM::ProcTool
+  alias JSONSchema = LLM::JSONSchema
+  alias ToolRegistry = LLM::ToolRegistry
+
   class Error < Exception
   end
 
@@ -46,6 +52,10 @@ module MCP
 
     def self.text(value : String, *, is_error : Bool = false) : self
       new([ContentItem.text(value)], is_error: is_error)
+    end
+
+    def self.from_llm(result : LLM::ToolResult) : self
+      text(result.content, is_error: result.is_error?)
     end
   end
 

@@ -1,6 +1,8 @@
 # mcp
 
-Typed Model Context Protocol (MCP) JSON-RPC 2.0 server for Crystal built on [json-rpc](https://github.com/Qard/json-rpc), supporting stdio, any `JSON::RPC::Transport`, or HTTP.
+Full-spec Model Context Protocol (MCP) JSON-RPC 2.0 server and client for Crystal built on [json-rpc](https://github.com/Qard/json-rpc) and [llm-tool](https://github.com/Qard/llm-tool), supporting stdio, any `JSON::RPC::Transport`, and HTTP.
+
+Supports tools (with typed auto-registration via `LLM::Tool`), resources (text & binary blobs), resource templates & subscriptions, prompts, completions, logging, progress/cancellation notifications, and bidirectional `roots/list`, `sampling/createMessage`, and `elicitation/create`.
 
 ## Usage
 
@@ -34,6 +36,16 @@ server = MCP::Server.new(
 server.run_stdio
 ```
 
+### MCP Client
+
+```crystal
+client = MCP::Client.stdio("my-mcp-server")
+client.initialize_connection
+tools = client.list_tools
+result = client.call_tool("add", {"a" => JSON::Any.new(2), "b" => JSON::Any.new(3)})
+client.close
+```
+
 Tools with constructor dependencies (or `auto_register false`) can be registered explicitly:
 
 ```crystal
@@ -56,4 +68,14 @@ server.tool(
 end
 
 server.run_stdio
+```
+
+### MCP Client
+
+```crystal
+client = MCP::Client.stdio("my-mcp-server")
+client.initialize_connection
+tools = client.list_tools
+result = client.call_tool("add", {"a" => JSON::Any.new(2), "b" => JSON::Any.new(3)})
+client.close
 ```

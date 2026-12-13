@@ -18,6 +18,16 @@ module MCP
       end
     end
 
+    struct PaginatedParams
+      include JSON::Serializable
+
+      @[JSON::Field(emit_null: false)]
+      getter cursor : String?
+
+      def initialize(@cursor : String? = nil)
+      end
+    end
+
     struct ClientInfo
       include JSON::Serializable
 
@@ -28,6 +38,38 @@ module MCP
       end
     end
 
+    # --- Client & Server Capabilities ---
+
+    struct RootsCapability
+      include JSON::Serializable
+
+      @[JSON::Field(key: "listChanged", emit_null: false)]
+      getter? list_changed : Bool?
+
+      def initialize(@list_changed : Bool? = nil)
+      end
+    end
+
+    struct ClientCapabilities
+      include JSON::Serializable
+
+      @[JSON::Field(emit_null: false)]
+      getter roots : RootsCapability?
+
+      @[JSON::Field(emit_null: false)]
+      getter sampling : JSON::Any?
+
+      @[JSON::Field(emit_null: false)]
+      getter elicitation : JSON::Any?
+
+      def initialize(
+        @roots : RootsCapability? = nil,
+        @sampling : JSON::Any? = nil,
+        @elicitation : JSON::Any? = nil,
+      )
+      end
+    end
+
     struct InitializeParams
       include JSON::Serializable
 
@@ -35,14 +77,14 @@ module MCP
       getter protocol_version : String?
 
       @[JSON::Field(emit_null: false)]
-      getter capabilities : JSON::Any?
+      getter capabilities : ClientCapabilities?
 
       @[JSON::Field(key: "clientInfo", emit_null: false)]
       getter client_info : ClientInfo?
 
       def initialize(
         @protocol_version : String? = nil,
-        @capabilities : JSON::Any? = nil,
+        @capabilities : ClientCapabilities? = nil,
         @client_info : ClientInfo? = nil,
       )
       end
@@ -70,6 +112,16 @@ module MCP
       end
     end
 
+    struct PromptsCapability
+      include JSON::Serializable
+
+      @[JSON::Field(key: "listChanged")]
+      getter? list_changed : Bool
+
+      def initialize(@list_changed : Bool = false)
+      end
+    end
+
     struct ServerCapabilities
       include JSON::Serializable
 
@@ -78,7 +130,22 @@ module MCP
       @[JSON::Field(emit_null: false)]
       getter resources : ResourcesCapability?
 
-      def initialize(@tools : ToolsCapability = ToolsCapability.new, @resources : ResourcesCapability? = nil)
+      @[JSON::Field(emit_null: false)]
+      getter prompts : PromptsCapability?
+
+      @[JSON::Field(emit_null: false)]
+      getter logging : JSON::Any?
+
+      @[JSON::Field(emit_null: false)]
+      getter completions : JSON::Any?
+
+      def initialize(
+        @tools : ToolsCapability = ToolsCapability.new,
+        @resources : ResourcesCapability? = nil,
+        @prompts : PromptsCapability? = nil,
+        @logging : JSON::Any? = nil,
+        @completions : JSON::Any? = nil,
+      )
       end
     end
 
@@ -105,6 +172,8 @@ module MCP
       end
     end
 
+    # --- Tools ---
+
     struct ToolDescriptor
       include JSON::Serializable
 
@@ -127,7 +196,10 @@ module MCP
 
       getter tools : Array(ToolDescriptor)
 
-      def initialize(@tools : Array(ToolDescriptor))
+      @[JSON::Field(key: "nextCursor", emit_null: false)]
+      getter next_cursor : String?
+
+      def initialize(@tools : Array(ToolDescriptor), @next_cursor : String? = nil)
       end
     end
 
@@ -142,6 +214,8 @@ module MCP
       def initialize(@name : String, @arguments : Hash(String, JSON::Any)? = nil)
       end
     end
+
+    # --- Resources & Templates ---
 
     struct ResourceDescriptor
       include JSON::Serializable
@@ -173,7 +247,50 @@ module MCP
 
       getter resources : Array(ResourceDescriptor)
 
-      def initialize(@resources : Array(ResourceDescriptor))
+      @[JSON::Field(key: "nextCursor", emit_null: false)]
+      getter next_cursor : String?
+
+      def initialize(@resources : Array(ResourceDescriptor), @next_cursor : String? = nil)
+      end
+    end
+
+    struct ResourceTemplateDescriptor
+      include JSON::Serializable
+
+      @[JSON::Field(key: "uriTemplate")]
+      getter uri_template : String
+
+      getter name : String
+
+      @[JSON::Field(emit_null: false)]
+      getter description : String?
+
+      @[JSON::Field(key: "mimeType", emit_null: false)]
+      getter mime_type : String?
+
+      def initialize(
+        @uri_template : String,
+        @name : String,
+        @description : String? = nil,
+        @mime_type : String? = nil,
+      )
+      end
+
+      def self.from_template(template : ResourceTemplate) : self
+        new(template.uri_template, template.name, template.description, template.mime_type)
+      end
+    end
+
+    struct ResourceTemplatesListResult
+      include JSON::Serializable
+
+      @[JSON::Field(key: "resourceTemplates")]
+      getter resource_templates : Array(ResourceTemplateDescriptor)
+
+      @[JSON::Field(key: "nextCursor", emit_null: false)]
+      getter next_cursor : String?
+
+      def initialize(@resource_templates : Array(ResourceTemplateDescriptor), @next_cursor : String? = nil)
       end
     end
 
@@ -194,9 +311,18 @@ module MCP
       @[JSON::Field(key: "mimeType", emit_null: false)]
       getter mime_type : String?
 
-      getter text : String
+      @[JSON::Field(emit_null: false)]
+      getter text : String?
 
-      def initialize(@uri : String, @text : String, @mime_type : String? = nil)
+      @[JSON::Field(emit_null: false)]
+      getter blob : String?
+
+      def initialize(
+        @uri : String,
+        @text : String? = nil,
+        @mime_type : String? = nil,
+        @blob : String? = nil,
+      )
       end
     end
 
@@ -209,12 +335,92 @@ module MCP
       end
     end
 
-    INITIALIZE     = JSON::RPC::Method(InitializeParams?, InitializeResult).new("initialize")
-    INITIALIZED    = JSON::RPC::NotificationSpec(EmptyParams?).new("notifications/initialized")
-    PING           = JSON::RPC::Method(EmptyParams?, EmptyResult).new("ping")
-    TOOLS_LIST     = JSON::RPC::Method(EmptyParams?, ToolsListResult).new("tools/list")
-    TOOLS_CALL     = JSON::RPC::Method(ToolsCallParams, ToolResult).new("tools/call")
-    RESOURCES_LIST = JSON::RPC::Method(EmptyParams?, ResourcesListResult).new("resources/list")
-    RESOURCES_READ = JSON::RPC::Method(ResourcesReadParams, ResourcesReadResult).new("resources/read")
+    struct ResourceSubscribeParams
+      include JSON::Serializable
+
+      getter uri : String
+
+      def initialize(@uri : String)
+      end
+    end
+
+    struct ResourceUpdatedParams
+      include JSON::Serializable
+
+      getter uri : String
+
+      def initialize(@uri : String)
+      end
+    end
+
+    # --- Prompts ---
+
+    struct PromptDescriptor
+      include JSON::Serializable
+
+      getter name : String
+
+      @[JSON::Field(emit_null: false)]
+      getter description : String?
+
+      @[JSON::Field(emit_null: false)]
+      getter arguments : Array(PromptArgument)?
+
+      def initialize(
+        @name : String,
+        @description : String? = nil,
+        @arguments : Array(PromptArgument)? = nil,
+      )
+      end
+
+      def self.from_prompt(prompt : Prompt) : self
+        args = prompt.arguments.empty? ? nil : prompt.arguments
+        new(prompt.name, prompt.description, args)
+      end
+    end
+
+    struct PromptsListResult
+      include JSON::Serializable
+
+      getter prompts : Array(PromptDescriptor)
+
+      @[JSON::Field(key: "nextCursor", emit_null: false)]
+      getter next_cursor : String?
+
+      def initialize(@prompts : Array(PromptDescriptor), @next_cursor : String? = nil)
+      end
+    end
+
+    struct PromptsGetParams
+      include JSON::Serializable
+
+      getter name : String
+
+      @[JSON::Field(emit_null: false)]
+      getter arguments : Hash(String, String)?
+
+      def initialize(@name : String, @arguments : Hash(String, String)? = nil)
+      end
+    end
+
+    # --- Core Contracts ---
+
+    INITIALIZE               = JSON::RPC::Method(InitializeParams?, InitializeResult).new("initialize")
+    INITIALIZED              = JSON::RPC::NotificationSpec(EmptyParams?).new("notifications/initialized")
+    PING                     = JSON::RPC::Method(EmptyParams?, EmptyResult).new("ping")
+    TOOLS_LIST               = JSON::RPC::Method(PaginatedParams?, ToolsListResult).new("tools/list")
+    TOOLS_CALL               = JSON::RPC::Method(ToolsCallParams, ToolResult).new("tools/call")
+    RESOURCES_LIST           = JSON::RPC::Method(PaginatedParams?, ResourcesListResult).new("resources/list")
+    RESOURCES_TEMPLATES_LIST = JSON::RPC::Method(PaginatedParams?, ResourceTemplatesListResult).new("resources/templates/list")
+    RESOURCES_READ           = JSON::RPC::Method(ResourcesReadParams, ResourcesReadResult).new("resources/read")
+    RESOURCES_SUBSCRIBE      = JSON::RPC::Method(ResourceSubscribeParams, EmptyResult).new("resources/subscribe")
+    RESOURCES_UNSUBSCRIBE    = JSON::RPC::Method(ResourceSubscribeParams, EmptyResult).new("resources/unsubscribe")
+    PROMPTS_LIST             = JSON::RPC::Method(PaginatedParams?, PromptsListResult).new("prompts/list")
+    PROMPTS_GET              = JSON::RPC::Method(PromptsGetParams, PromptResult).new("prompts/get")
+
+    TOOLS_LIST_CHANGED     = JSON::RPC::NotificationSpec(EmptyParams?).new("notifications/tools/list_changed")
+    RESOURCES_LIST_CHANGED = JSON::RPC::NotificationSpec(EmptyParams?).new("notifications/resources/list_changed")
+    RESOURCE_UPDATED       = JSON::RPC::NotificationSpec(ResourceUpdatedParams).new("notifications/resources/updated")
+    PROMPTS_LIST_CHANGED   = JSON::RPC::NotificationSpec(EmptyParams?).new("notifications/prompts/list_changed")
   end
 end

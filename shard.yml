@@ -1,0 +1,17 @@
+name: mcp
+version: 0.1.0
+
+authors:
+  - Stephen Belanger <admin@stephenbelanger.com>
+
+description: |
+  Typed Model Context Protocol (MCP) JSON-RPC 2.0 server for Crystal built on
+  json-rpc, supporting stdio, any IO stream, or HTTP.
+
+crystal: ">= 1.15.0"
+
+dependencies:
+  json-rpc:
+    github: Qard/json-rpc
+
+license: MIT

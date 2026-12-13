@@ -5,7 +5,8 @@ describe MCP::Server do
     server = MCP::Server.new(
       name: "demo-mcp",
       version: "1.2.3",
-      instructions: "Demo MCP server."
+      instructions: "Demo MCP server.",
+      auto_register_tools: false
     )
     server.tool(
       name: "sum",
@@ -76,7 +77,7 @@ describe MCP::Server do
   it "works end-to-end with typed JSON::RPC::Client and MCP::Protocol contracts" do
     client_t, server_t = JSON::RPC::Transports::Memory.pair
 
-    server = MCP::Server.new(name: "typed-mcp", version: "2.0.0")
+    server = MCP::Server.new(name: "typed-mcp", version: "2.0.0", auto_register_tools: false)
     server.tool(name: "greet", description: "Greet a user") do |args|
       "Hello, #{args["name"].as_s}!"
     end

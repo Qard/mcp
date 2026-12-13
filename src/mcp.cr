@@ -1,5 +1,7 @@
 require "json-rpc"
 require "./mcp/version"
 require "./mcp/types"
+require "./mcp/json_schema"
+require "./mcp/tool"
 require "./mcp/protocol"
 require "./mcp/server"

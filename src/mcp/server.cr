@@ -21,15 +21,22 @@ module MCP
       version : String = "0.1.0",
       instructions : String? = nil,
       @protocol_version : String = PROTOCOL_VERSION,
+      auto_register_tools : Bool = true,
     )
       @server_info = ServerInfo.new(name, version, instructions)
       @rpc_server = JSON::RPC::Server.new
       register_protocol_handlers
+      register_auto_tools if auto_register_tools
     end
 
-    def initialize(@server_info : ServerInfo, @protocol_version : String = PROTOCOL_VERSION)
+    def initialize(
+      @server_info : ServerInfo,
+      @protocol_version : String = PROTOCOL_VERSION,
+      auto_register_tools : Bool = true,
+    )
       @rpc_server = JSON::RPC::Server.new
       register_protocol_handlers
+      register_auto_tools if auto_register_tools
     end
 
     def register_tool(tool : Tool) : self
@@ -38,13 +45,17 @@ module MCP
       self
     end
 
+    def register_tool(tool_class : T.class) : self forall T
+      register_tool(T.new)
+    end
+
     def tool(
       name : String,
       description : String,
       input_schema : String = %({"type":"object","properties":{},"additionalProperties":false}),
       &block : Hash(String, JSON::Any) -> ToolResult | String
     ) : self
-      register_tool(Tool.new(name, description, input_schema, &block))
+      register_tool(ProcTool.new(name, description, input_schema, &block))
     end
 
     def register_resource(resource : Resource) : self
@@ -64,7 +75,13 @@ module MCP
     end
 
     def tools : Array(Tool)
-      @tool_order.compact_map { |tool_name| @tools[tool_name]? }
+      result = [] of Tool
+      @tool_order.each do |tool_name|
+        if tool = @tools[tool_name]?
+          result << tool
+        end
+      end
+      result
     end
 
     def resources : Array(Resource)
@@ -89,6 +106,10 @@ module MCP
     # Returns an `HTTP::Handler` exposing this MCP server over HTTP POST.
     def http_handler(path : String? = nil) : JSON::RPC::HTTPHandler
       JSON::RPC::HTTPHandler.new(@rpc_server, path: path)
+    end
+
+    private def register_auto_tools : Nil
+      Tool.registered.each { |tool| register_tool(tool) }
     end
 
     private def register_protocol_handlers : Nil
@@ -129,7 +150,7 @@ module MCP
       end
 
       begin
-        tool.call(params.arguments || {} of String => JSON::Any)
+        tool.invoke(params.arguments || {} of String => JSON::Any)
       rescue ex
         ToolResult.text("Tool '#{params.name}' error: #{ex.message}", is_error: true)
       end
